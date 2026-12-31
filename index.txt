@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="bn">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>KalnaGO — কালনা ও ভারতের ফ্রি ম্যাপ</title>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: rgba(255, 255, 255, 0.96);
+      --text: #0f172a;
+      --muted: #475569;
+      --accent: #059669;
+      --gold: #d97706;
+      --border: #e2e8f0;
+    }
+    * { box-sizing: border-box; }
+    html, body, #map { height: 100%; width: 100%; margin: 0; font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    .panel {
+      position: fixed; top: 12px; left: 12px; right: 12px; max-width: 420px; z-index: 1000;
+      background: var(--card); border: 1px solid var(--border); border-radius: 16px;
+      padding: 12px; box-shadow: 0 12px 30px rgba(15, 23, 42, 0.18);
+    }
+    .row { display: flex; gap: 8px; align-items: center; }
+    .col { display: flex; flex-direction: column; gap: 8px; }
+    h1 { margin: 0; font-size: 18px; color: var(--text); }
+    .sub { font-size: 12px; color: var(--muted); }
+    input {
+      width: 100%; padding: 9px 11px; border: 1px solid var(--border); border-radius: 10px;
+      font-size: 14px; outline: none; background: #fff;
+    }
+    input:focus { border-color: var(--accent); }
+    button {
+      border: 0; border-radius: 10px; padding: 9px 12px; font-size: 13px; font-weight: 600;
+      cursor: pointer; background: var(--accent); color: #fff;
+    }
+    button.secondary { background: #f1f5f9; color: var(--text); border: 1px solid var(--border); }
+    button.gold { background: var(--gold); color: #fff; }
+    .modes { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; margin-top: 8px; }
+    .mode-btn { background: #f8fafc; color: var(--text); border: 1px solid var(--border); padding: 7px 4px; font-size: 11px; }
+    .mode-btn.active { background: var(--bg); color: #fff; border-color: var(--bg); }
+    .chips { display: flex; gap: 6px; overflow-x: auto; margin-top: 8px; padding-bottom: 2px; }
+    .chip { white-space: nowrap; font-size: 11px; padding: 5px 9px; border-radius: 999px; background: #ecfdf5; color: #065f46; border: 1px solid #a7f3d0; }
+    .card {
+      margin-top: 8px; padding: 10px; border-radius: 12px; background: #f8fafc; border: 1px solid var(--border);
+      font-size: 13px; color: var(--text);
+    }
+    .biz-list { margin-top: 8px; display: grid; gap: 6px; max-height: 150px; overflow-y: auto; }
+    .biz { background: #fffbeb; border: 1px solid #fde68a; border-radius: 10px; padding: 8px 10px; font-size: 12px; }
+    .modal-backdrop {
+      position: fixed; inset: 0; background: rgba(15, 23, 42, 0.55); z-index: 2000;
+      display: none; align-items: center; justify-content: center; padding: 16px;
+    }
+    .modal-backdrop.open { display: flex; }
+    .modal { background: #fff; border-radius: 16px; padding: 16px; width: 100%; max-width: 380px; }
+    @media (max-width: 640px) {
+      .panel { max-height: 58vh; overflow-y: auto; }
+    }
+  </style>
+</head>
+<body>
+  <div id="map"></div>
+
+  <div class="panel">
+    <div class="row" style="justify-content:space-between; margin-bottom:8px;">
+      <div>
+        <h1>KalnaGO (কালনাগো)</h1>
+        <div class="sub">কালনা ও ভারতের ফ্রি ম্যাপ • পাবলিক লাইভ ভার্সন</div>
+      </div>
+      <div class="row">
+        <button class="secondary" onclick="locateMe()">আমার লোকেশন</button>
+        <button class="gold" onclick="openModal()">+ ব্যবসা</button>
+      </div>
+    </div>
+
+    <div class="col">
+      <input id="fromInput" placeholder="শুরু (যেমন: Ambika Kalna Station)" value="Ambika Kalna Station" />
+      <input id="toInput" placeholder="গন্তব্য (যেমন: 108 Shiv Mandir Kalna বা ম্যাপে ক্লিক)" />
+      <div class="row">
+        <button style="flex:1" onclick="routeFromInputs()">রুট দেখুন</button>
+        <button class="secondary" onclick="speakSummary()">ভয়েস</button>
+      </div>
+    </div>
+
+    <div class="modes">
+      <button class="mode-btn" data-mode="walk" onclick="setMode('walk')">হাঁটা</button>
+      <button class="mode-btn" data-mode="cycle" onclick="setMode('cycle')">সাইকেল</button>
+      <button class="mode-btn active" data-mode="toto" onclick="setMode('toto')">টোটো/অটো</button>
+      <button class="mode-btn" data-mode="bike" onclick="setMode('bike')">বাইক</button>
+      <button class="mode-btn" data-mode="car" onclick="setMode('car')">গাড়ি</button>
+    </div>
+
+    <div class="chips">
+      <button class="chip" onclick="quickTo('108 Shiv Mandir Kalna', 23.2145, 88.3665)">১০৮ শিব মন্দির</button>
+      <button class="chip" onclick="quickTo('Kalna Rajbari', 23.2162, 88.3672)">রাজবাড়ী</button>
+      <button class="chip" onclick="quickTo('Kalna Ferry Ghat', 23.2238, 88.3748)">ফেরি ঘাট</button>
+      <button class="chip" onclick="quickTo('Kalna Hospital', 23.2179, 88.3540)">হাসপাতাল</button>
+    </div>
+
+    <div id="infoCard" class="card">ম্যাপে যেকোনো দুটি জায়গায় ক্লিক করুন বা গন্তব্য লিখে "রুট দেখুন" চাপুন।</div>
+
+    <div class="biz-list" id="bizList"></div>
+  </div>
+
+  <div id="bizModal" class="modal-backdrop">
+    <div class="modal">
+      <h3 style="margin:0 0 8px;">ব্যবসা বা দোকান যোগ করুন</h3>
+      <div class="col">
+        <input id="bizName" placeholder="ব্যবসার নাম (যেমন: Smart Cyber Kalna)" />
+        <input id="bizCat" placeholder="ক্যাটাগরি (যেমন: Cyber Cafe / Interior)" />
+        <input id="bizPhone" placeholder="ফোন / WhatsApp নম্বর" />
+        <div class="row" style="justify-content:flex-end; margin-top:6px;">
+          <button class="secondary" onclick="closeModal()">বাতিল</button>
+          <button onclick="saveBiz()">সেভ ও ম্যাপে পিন</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    const KALNA = [23.2195, 88.3645];
+    const map = L.map('map').setView(KALNA, 14);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '&copy; OpenStreetMap'
+    }).addTo(map);
+
+    const MODE_META = {
+      walk:  { label: 'হাঁটা', speed: 4.5, color: '#059669', profile: 'foot' },
+      cycle: { label: 'সাইকেল', speed: 14, color: '#0284c7', profile: 'bike' },
+      toto:  { label: 'টোটো/অটো/রিকশা', speed: 18, color: '#d97706', profile: 'driving' },
+      bike:  { label: 'বাইক', speed: 32, color: '#7c3aed', profile: 'driving' },
+      car:   { label: 'গাড়ি', speed: 38, color: '#2563eb', profile: 'driving' }
+    };
+
+    let currentMode = 'toto';
+    let pointA = { lat: 23.2266, lng: 88.3526, name: 'Ambika Kalna Station' };
+    let pointB = null;
+    let markerA = L.marker([pointA.lat, pointA.lng]).addTo(map).bindPopup('A: শুরু');
+    let markerB = null;
+    let routeLayer = null;
+    let lastSummary = '';
+
+    const DEFAULT_BIZ = [
+      { name: 'Smart Cyber (স্মার্ট সাইবার)', cat: 'Printing & Online Services', phone: '9064146458', lat: 23.2208, lng: 88.3632 },
+      { name: 'Luxora Interiors (লাক্সোরা ইন্টেরিয়র্স)', cat: 'False Ceiling & PVC Panels', phone: '9064146458', lat: 23.2175, lng: 88.3660 }
+    ];
+
+    function getBiz() {
+      try {
+        const raw = localStorage.getItem('kalnago_biz_v1');
+        return raw ? JSON.parse(raw) : DEFAULT_BIZ;
+      } catch {
+        return DEFAULT_BIZ;
+      }
+    }
+
+    function renderBiz() {
+      const list = getBiz();
+      const box = document.getElementById('bizList');
+      box.innerHTML = '';
+      list.forEach(b => {
+        L.circleMarker([b.lat, b.lng], { radius: 8, color: '#b45309', fillColor: '#f59e0b', fillOpacity: 0.9 })
+          .addTo(map)
+          .bindPopup(`<b>${b.name}</b><br>${b.cat}<br>📞 ${b.phone}`);
+        const div = document.createElement('div');
+        div.className = 'biz';
+        div.innerHTML = `<b>${b.name}</b> • ${b.cat}<br><a href="tel:${b.phone}">কল করুন</a> · <a target="_blank" rel="noopener" href="https://wa.me/91${b.phone}">WhatsApp</a>`;
+        box.appendChild(div);
+      });
+    }
+
+    function setMode(mode) {
+      currentMode = mode;
+      document.querySelectorAll('.mode-btn').forEach(btn => btn.classList.toggle('active', btn.dataset.mode === mode));
+      if (pointA && pointB) drawRoute();
+    }
+
+    function quickTo(name, lat, lng) {
+      pointB = { lat, lng, name };
+      document.getElementById('toInput').value = name;
+      if (markerB) map.removeLayer(markerB);
+      markerB = L.marker([lat, lng]).addTo(map).bindPopup('B: ' + name).openPopup();
+      drawRoute();
+    }
+
+    map.on('click', (e) => {
+      const { lat, lng } = e.latlng;
+      if (!pointB) {
+        quickTo(`Pin (${lat.toFixed(4)}, ${lng.toFixed(4)})`, lat, lng);
+      } else {
+        pointA = { lat, lng, name: `Start (${lat.toFixed(4)}, ${lng.toFixed(4)})` };
+        document.getElementById('fromInput').value = pointA.name;
+        markerA.setLatLng([lat, lng]);
+        drawRoute();
+      }
+    });
+
+    async function geocode(q) {
+      const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q + ', India')}`);
+      const data = await res.json();
+      if (!data.length) return null;
+      return { lat: parseFloat(data[0].lat), lng: parseFloat(data[0].lon), name: data[0].display_name.split(',')[0] };
+    }
+
+    async function routeFromInputs() {
+      const f = document.getElementById('fromInput').value.trim();
+      const t = document.getElementById('toInput').value.trim();
+      if (!f || !t) return;
+      const gA = await geocode(f);
+      const gB = await geocode(t);
+      if (gA) { pointA = gA; markerA.setLatLng([gA.lat, gA.lng]); }
+      if (gB) { pointB = gB; quickTo(gB.name, gB.lat, gB.lng); return; }
+      if (pointA && pointB) drawRoute();
+    }
+
+    async function drawRoute() {
+      const meta = MODE_META[currentMode];
+      const url = `https://router.project-osrm.org/route/v1/${meta.profile}/${pointA.lng},${pointA.lat};${pointB.lng},${pointB.lat}?overview=full&geometries=geojson`;
+      try {
+        const res = await fetch(url);
+        const data = await res.json();
+        if (!data.routes || !data.routes.length) return;
+        const route = data.routes[0];
+        const distKm = route.distance / 1000;
+        const mins = Math.max(2, Math.round((distKm / meta.speed) * 60));
+        const coords = route.geometry.coordinates.map(c => [c[1], c[0]]);
+        if (routeLayer) map.removeLayer(routeLayer);
+        routeLayer = L.polyline(coords, { color: meta.color, weight: 5, dashArray: currentMode === 'walk' ? '8,8' : null }).addTo(map);
+        map.fitBounds(routeLayer.getBounds(), { padding: [40, 40] });
+
+        let extra = '';
+        if (currentMode === 'walk') extra = `পদক্ষেপ ~${Math.round(distKm * 1300)} | ক্যালোরি ~${Math.round(distKm * 60)} kcal`;
+        if (currentMode === 'cycle') extra = `ক্যালোরি ~${Math.round(distKm * 45)} kcal`;
+        if (currentMode === 'toto') extra = `শেয়ার ভাড়া ~₹${Math.max(10, Math.round(distKm * 5))} | রিজার্ভ ~₹${Math.max(30, Math.round(distKm * 18))}`;
+        if (currentMode === 'bike') extra = `পেট্রোল ~₹${Math.max(5, Math.round((distKm / 45) * 105))}`;
+        if (currentMode === 'car') extra = `ফুয়েল ~₹${Math.max(15, Math.round((distKm / 15) * 105))}`;
+
+        lastSummary = `${meta.label}: ${distKm.toFixed(1)} কিমি, আনুমানিক ${mins} মিনিট। ${extra}`;
+        document.getElementById('infoCard').innerHTML = `<b>${meta.label}</b> — <b>${mins} মিনিট</b> (${distKm.toFixed(1)} কিমি)<br><span class="sub">${extra}</span>`;
+      } catch {
+        document.getElementById('infoCard').textContent = 'রুট সার্ভিস সাময়িকভাবে ব্যস্ত, আবার চেষ্টা করুন।';
+      }
+    }
+
+    function locateMe() {
+      if (!navigator.geolocation) return;
+      navigator.geolocation.getCurrentPosition(pos => {
+        pointA = { lat: pos.coords.latitude, lng: pos.coords.longitude, name: 'My Location' };
+        document.getElementById('fromInput').value = 'My Location';
+        markerA.setLatLng([pointA.lat, pointA.lng]);
+        map.setView([pointA.lat, pointA.lng], 15);
+        if (pointB) drawRoute();
+      });
+    }
+
+    function speakSummary() {
+      if (!lastSummary || !('speechSynthesis' in window)) return;
+      const u = new SpeechSynthesisUtterance(lastSummary);
+      u.lang = 'bn-IN';
+      speechSynthesis.speak(u);
+    }
+
+    function openModal() { document.getElementById('bizModal').classList.add('open'); }
+    function closeModal() { document.getElementById('bizModal').classList.remove('open'); }
+    function saveBiz() {
+      const name = document.getElementById('bizName').value.trim();
+      const cat = document.getElementById('bizCat').value.trim() || 'Local Business';
+      const phone = document.getElementById('bizPhone').value.trim() || '9064146458';
+      if (!name) return;
+      const c = map.getCenter();
+      const list = getBiz();
+      list.unshift({ name, cat, phone, lat: c.lat, lng: c.lng });
+      localStorage.setItem('kalnago_biz_v1', JSON.stringify(list));
+      closeModal();
+      renderBiz();
+    }
+
+    renderBiz();
+  </script>
+</body>
+</html>
